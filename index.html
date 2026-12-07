@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Intercambio Navideño</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top, #1b4332 0%, #0b1d15 100%);
+      color: #f8f9fa;
+    }
+    .card {
+      width: 100%;
+      max-width: 440px;
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 215, 0, 0.35);
+      border-radius: 20px;
+      padding: 32px 24px;
+      text-align: center;
+      backdrop-filter: blur(10px);
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.45);
+    }
+    .icon { font-size: 3rem; margin-bottom: 12px; user-select: none; cursor: default; }
+    h1 { font-size: 1.6rem; color: #ffd166; margin-bottom: 10px; }
+    p { line-height: 1.5; color: #e9ecef; margin-bottom: 16px; }
+    select, input[type="password"] {
+      width: 100%;
+      padding: 13px 14px;
+      margin-bottom: 14px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.25);
+      background: #132a1e;
+      color: #fff;
+      font-size: 1rem;
+    }
+    .btn {
+      width: 100%;
+      padding: 14px 20px;
+      border: none;
+      border-radius: 12px;
+      background: #c1121f;
+      color: #fff;
+      font-size: 1rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: transform 0.15s, background 0.15s;
+    }
+    .btn:hover { background: #a4161a; transform: translateY(-1px); }
+    .btn-secondary {
+      margin-top: 10px;
+      background: transparent;
+      border: 1px solid rgba(255, 255, 255, 0.3);
+    }
+    .btn-secondary:hover { background: rgba(255, 255, 255, 0.1); }
+    .reveal-box {
+      margin-top: 14px;
+      padding: 22px 16px;
+      border-radius: 14px;
+      background: rgba(255, 209, 102, 0.14);
+      border: 1px dashed #ffd166;
+      animation: pop 0.35s ease;
+    }
+    .target-name {
+      font-size: 2rem;
+      font-weight: 800;
+      color: #ffd166;
+      margin: 8px 0;
+    }
+    .note {
+      margin-top: 14px;
+      font-size: 0.92rem;
+      color: #d8f3dc;
+      background: rgba(0, 0, 0, 0.25);
+      padding: 10px 12px;
+      border-radius: 10px;
+    }
+    .small-hint {
+      margin-top: 16px;
+      font-size: 0.82rem;
+      color: rgba(255, 255, 255, 0.65);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 16px;
+      text-align: left;
+      font-size: 0.95rem;
+    }
+    th, td {
+      padding: 10px 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.15);
+    }
+    th { color: #ffd166; }
+    .error { color: #ff8fa3; font-size: 0.92rem; margin-top: 10px; }
+    .hidden { display: none; }
+    @keyframes pop {
+      from { opacity: 0; transform: scale(0.95); }
+      to { opacity: 1; transform: scale(1); }
+    }
+  </style>
+</head>
+<body>
+  <main class="card" id="app">
+    <div class="icon">🎄</div>
+    <h1>Intercambio Navideño</h1>
+    <p>Cargando sorteo...</p>
+  </main>
+
+  <script src="datos.js"></script>
+  <script>
+    const app = document.getElementById("app");
+    const STORAGE_KEY = "intercambio_navideno_v1";
+    let secretTaps = 0;
+    let tapTimer = null;
+
+    // Tocar 5 veces el ícono principal abre el modo respaldo
+    app.addEventListener("click", (e) => {
+      if (!e.target.closest(".secret-trigger")) return;
+      secretTaps++;
+      clearTimeout(tapTimer);
+      tapTimer = setTimeout(() => { secretTaps = 0; }, 2500);
+      if (secretTaps >= 5) {
+        secretTaps = 0;
+        showBackup();
+      }
+    });
+
+    function b64UrlToBytes(str) {
+      let base64 = str.replace(/-/g, "+").replace(/_/g, "/");
+      while (base64.length % 4) base64 += "=";
+      const bin = atob(base64);
+      return Uint8Array.from(bin, c => c.charCodeAt(0));
+    }
+
+    function showError(msg) {
+      app.innerHTML = `<div class="icon">❄️</div><h1>Aviso</h1><p></p>`;
+      app.querySelector("p").textContent = msg;
+    }
+
+    async function openEnvelope(nombre) {
+      const payload = window.DATOS_SORTEO.sobres[nombre];
+      const [k, ivStr, ctStr] = payload.split(".");
+      const key = await crypto.subtle.importKey(
+        "raw", b64UrlToBytes(k), { name: "AES-GCM" }, false, ["decrypt"]
+      );
+      const plainBuf = await crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: b64UrlToBytes(ivStr) }, key, b64UrlToBytes(ctStr)
+      );
+      return JSON.parse(new TextDecoder().decode(plainBuf));
+    }
+
+    function showSelector() {
+      app.innerHTML = `
+        <div class="icon secret-trigger">🎄</div>
+        <h1>Intercambio Navideño</h1>
+        <p>Selecciona tu nombre para abrir tu sobre secreto. Asegúrate de que nadie esté viendo tu pantalla.</p>
+        <select id="nameSelect">
+          <option value="">-- Elige tu nombre --</option>
+        </select>
+        <button class="btn" id="nextBtn">Continuar</button>
+        <div class="error hidden" id="err"></div>
+      `;
+
+      const select = document.getElementById("nameSelect");
+      for (const nombre of window.DATOS_SORTEO.participantes) {
+        const opt = document.createElement("option");
+        opt.value = nombre;
+        opt.textContent = nombre;
+        select.appendChild(opt);
+      }
+
+      document.getElementById("nextBtn").addEventListener("click", () => {
+        const elegido = select.value;
+        if (!elegido) {
+          const err = document.getElementById("err");
+          err.textContent = "Por favor selecciona tu nombre primero.";
+          err.classList.remove("hidden");
+          return;
+        }
+        showConfirm(elegido);
+      });
+    }
+
+    function showConfirm(nombre) {
+      app.innerHTML = `
+        <div class="icon">🎁</div>
+        <h1 id="confirmTitle"></h1>
+        <p>Una vez que abras tu sobre, este dispositivo quedará bloqueado únicamente con tu resultado para evitar spoilers.</p>
+        <button class="btn" id="confirmBtn">Sí, abrir mi sobre</button>
+        <button class="btn btn-secondary" id="backBtn">Me equivoqué, volver</button>
+      `;
+
+      document.getElementById("confirmTitle").textContent = `¿Seguro que eres ${nombre}?`;
+      document.getElementById("backBtn").addEventListener("click", showSelector);
+
+      document.getElementById("confirmBtn").addEventListener("click", async () => {
+        try {
+          const data = await openEnvelope(nombre);
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+          showCard(data.de, data.para);
+        } catch {
+          showError("Ocurrió un problema al abrir el sobre.");
+        }
+      });
+    }
+
+    function showCard(de, para) {
+      app.innerHTML = `
+        <div class="icon secret-trigger">🎁</div>
+        <h1 id="greeting"></h1>
+        <p>¡Feliz Navidad! Guarda bien el secreto.</p>
+        <div class="reveal-box">
+          <p style="margin-bottom:4px;">En el intercambio te tocó regalarle a:</p>
+          <div class="target-name" id="target"></div>
+          <div class="note hidden" id="note"></div>
+        </div>
+        <p class="small-hint">Este dispositivo quedó vinculado a tu sobre. Si cierras la página y vuelves a entrar, seguirás viendo tu resultado.</p>
+      `;
+
+      document.getElementById("greeting").textContent = `¡Hola, ${de}!`;
+      document.getElementById("target").textContent = para;
+
+      if (window.DATOS_SORTEO.nota) {
+        const noteEl = document.getElementById("note");
+        noteEl.textContent = window.DATOS_SORTEO.nota;
+        noteEl.classList.remove("hidden");
+      }
+    }
+
+    function showBackup() {
+      app.innerHTML = `
+        <div class="icon">🔐</div>
+        <h1>Respaldo Oficial</h1>
+        <p>Ingresa la contraseña del organizador para rectificar las parejas del intercambio.</p>
+        <form id="unlockForm">
+          <input type="password" id="pwd" placeholder="Contraseña" required />
+          <button class="btn" type="submit">Desbloquear lista</button>
+        </form>
+        <button class="btn btn-secondary" id="cancelBackup">Volver al inicio</button>
+        <div class="error hidden" id="err"></div>
+        <div id="tableWrap"></div>
+      `;
+
+      document.getElementById("cancelBackup").addEventListener("click", () => {
+        history.replaceState(null, "", window.location.pathname);
+        init();
+      });
+
+      document.getElementById("unlockForm").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const errEl = document.getElementById("err");
+        errEl.classList.add("hidden");
+
+        try {
+          const password = document.getElementById("pwd").value;
+          const [saltStr, ivStr, ctStr] = window.DATOS_SORTEO.respaldo.split(".");
+          const baseKey = await crypto.subtle.importKey(
+            "raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]
+          );
+          const aesKey = await crypto.subtle.deriveKey(
+            { name: "PBKDF2", salt: b64UrlToBytes(saltStr), iterations: 200000, hash: "SHA-256" },
+            baseKey,
+            { name: "AES-GCM", length: 256 },
+            false,
+            ["decrypt"]
+          );
+
+          const plainBuf = await crypto.subtle.decrypt(
+            { name: "AES-GCM", iv: b64UrlToBytes(ivStr) }, aesKey, b64UrlToBytes(ctStr)
+          );
+          const pairs = JSON.parse(new TextDecoder().decode(plainBuf));
+
+          const table = document.createElement("table");
+          table.innerHTML = "<thead><tr><th>Quién regala</th><th>Le regala a</th></tr></thead><tbody></tbody>";
+          const tbody = table.querySelector("tbody");
+
+          for (const [de, para] of pairs) {
+            const tr = document.createElement("tr");
+            const td1 = document.createElement("td");
+            const td2 = document.createElement("td");
+            td1.textContent = de;
+            td2.textContent = para;
+            tr.append(td1, td2);
+            tbody.appendChild(tr);
+          }
+
+          document.getElementById("unlockForm").classList.add("hidden");
+          document.getElementById("tableWrap").appendChild(table);
+        } catch {
+          errEl.textContent = "Contraseña incorrecta. Intenta de nuevo.";
+          errEl.classList.remove("hidden");
+        }
+      });
+    }
+
+    function init() {
+      if (!window.crypto || !window.crypto.subtle) {
+        return showError("Abre esta página desde HTTPS (GitHub Pages) o http://localhost.");
+      }
+      if (!window.DATOS_SORTEO) {
+        return showError("Falta el archivo datos.js. Ejecuta generar.py primero.");
+      }
+      if (window.location.hash === "#respaldo") {
+        return showBackup();
+      }
+
+      const saved = localStorage.getItem(STORAGE_KEY);
+      if (saved) {
+        try {
+          const data = JSON.parse(saved);
+          return showCard(data.de, data.para);
+        } catch {
+          localStorage.removeItem(STORAGE_KEY);
+        }
+      }
+      showSelector();
+    }
+
+    init();
+  </script>
+</body>
+</html>
